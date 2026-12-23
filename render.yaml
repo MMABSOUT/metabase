@@ -14,14 +14,19 @@ services:
     name: metabase
     runtime: image
     image:
-      # Pin a fixed release tag (avoid :latest). For Pro/Enterprise use:
-      # docker.io/metabase/metabase-enterprise:v1.65.7
-      url: docker.io/metabase/metabase:v0.65.7
+      # Pin a fixed release tag (avoid :latest). v0.64.14 is on the 64 LTS branch (supported until Dec 2027).
+      # For Pro/Enterprise use: docker.io/metabase/metabase-enterprise:v1.64.14
+      url: docker.io/metabase/metabase:v0.64.14
     # Keep service and database in the same region:
     # oregon | ohio | virginia | frankfurt | singapore
-    region: oregon
+    region: frankfurt
     # 1 CPU / 2 GB RAM (recommended minimum for production Metabase)
     plan: 1c-2g
+    # Keep a single instance during upgrades so only one node runs app DB migrations.
+    numInstances: 1
+    # Give Metabase extra time to shut down cleanly (default 30s, max 300s).
+    maxShutdownDelaySeconds: 120
+    # Returns 503 while initializing or if the app DB is unreachable; Render allows up to 15 min on initial deploy.
     healthCheckPath: /api/health
     envVars:
       # Render routes traffic to $PORT (default 10000); Metabase listens on MB_JETTY_PORT (default 3000).
@@ -31,23 +36,24 @@ services:
         value: "3000"
       - key: MB_JETTY_HOST
         value: "0.0.0.0"
-      # Managed Postgres application DB (Metabase normalizes postgres:// and prepends jdbc: automatically).
+      # Managed Postgres application DB (Metabase accepts postgres:// and postgresql:// and prepends jdbc: automatically).
       - key: MB_DB_CONNECTION_URI
         fromDatabase:
           name: metabase-db
           property: connectionString
       # Encrypts stored database credentials (>= 16 chars required; persists across deploys).
+      # Back up this value from the Render Dashboard — a DB backup cannot be decrypted without it.
       - key: MB_ENCRYPTION_SECRET_KEY
         generateValue: true
-      # Leave headroom for JVM metaspace, native memory, and OS inside the 2 GB container.
+      # Leave ~1 GB headroom for JVM metaspace, native memory, and OS inside the 2 GB container.
       - key: JAVA_OPTS
-        value: "-Xmx1536m"
+        value: "-Xmx1024m"
       # Optional: set your public HTTPS URL once assigned (e.g., https://metabase.onrender.com or custom domain)
       # - key: MB_SITE_URL
       #   value: https://your-domain.example.com
       # Optional: set JVM timezone (e.g., Africa/Casablanca, UTC)
       # - key: JAVA_TIMEZONE
-      #   value: UTC
+      #   value: Africa/Casablanca
       # Optional: Pro/Enterprise license token (enter value in Render Dashboard)
       # - key: MB_PREMIUM_EMBEDDING_TOKEN
       #   sync: false
@@ -56,6 +62,8 @@ databases:
   - name: metabase-db
     databaseName: metabaseappdb
     user: metabase
-    region: oregon
+    region: frankfurt
     # 0.1 CPU / 256 MB RAM (good starting point; use 0.5c-1g or higher for larger teams)
     plan: 0.1c-256mb
+    # Restrict access to Render's internal private network only (no public internet exposure).
+    ipAllowList: []
