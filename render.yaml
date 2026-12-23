@@ -1,0 +1,61 @@
+# Render Blueprint for deploying Metabase with managed PostgreSQL.
+# Spec: https://render.com/docs/blueprint-spec
+#
+# By default this deploys the pinned official Metabase image (fast, reliable).
+# To build from your fork's source code instead, replace `runtime: image` and
+# `image:` below with:
+#   runtime: docker
+#   dockerfilePath: ./Dockerfile
+#   autoDeployTrigger: "off"
+# Note: building Metabase from source requires substantial RAM/CPU and time.
+
+services:
+  - type: web
+    name: metabase
+    runtime: image
+    image:
+      # Pin a fixed release tag (avoid :latest). For Pro/Enterprise use:
+      # docker.io/metabase/metabase-enterprise:v1.65.7
+      url: docker.io/metabase/metabase:v0.65.7
+    # Keep service and database in the same region:
+    # oregon | ohio | virginia | frankfurt | singapore
+    region: oregon
+    # 1 CPU / 2 GB RAM (recommended minimum for production Metabase)
+    plan: 1c-2g
+    healthCheckPath: /api/health
+    envVars:
+      # Render routes traffic to $PORT (default 10000); Metabase listens on MB_JETTY_PORT (default 3000).
+      - key: PORT
+        value: "3000"
+      - key: MB_JETTY_PORT
+        value: "3000"
+      - key: MB_JETTY_HOST
+        value: "0.0.0.0"
+      # Managed Postgres application DB (Metabase normalizes postgres:// and prepends jdbc: automatically).
+      - key: MB_DB_CONNECTION_URI
+        fromDatabase:
+          name: metabase-db
+          property: connectionString
+      # Encrypts stored database credentials (>= 16 chars required; persists across deploys).
+      - key: MB_ENCRYPTION_SECRET_KEY
+        generateValue: true
+      # Leave headroom for JVM metaspace, native memory, and OS inside the 2 GB container.
+      - key: JAVA_OPTS
+        value: "-Xmx1536m"
+      # Optional: set your public HTTPS URL once assigned (e.g., https://metabase.onrender.com or custom domain)
+      # - key: MB_SITE_URL
+      #   value: https://your-domain.example.com
+      # Optional: set JVM timezone (e.g., Africa/Casablanca, UTC)
+      # - key: JAVA_TIMEZONE
+      #   value: UTC
+      # Optional: Pro/Enterprise license token (enter value in Render Dashboard)
+      # - key: MB_PREMIUM_EMBEDDING_TOKEN
+      #   sync: false
+
+databases:
+  - name: metabase-db
+    databaseName: metabaseappdb
+    user: metabase
+    region: oregon
+    # 0.1 CPU / 256 MB RAM (good starting point; use 0.5c-1g or higher for larger teams)
+    plan: 0.1c-256mb
